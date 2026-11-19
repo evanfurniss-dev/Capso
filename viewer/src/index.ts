@@ -20,7 +20,7 @@ export function validID(id: string) {
   return idPattern.test(id);
 }
 export function keyFromPage(path: string) {
-  const m = /^\/v\/([a-z0-9_-]+)(?:\.mp4)?$/.exec(path);
+  const m = /^\/v\/([a-z0-9_-]+)(?:\.(?:mp4|MP4))?$/.exec(path);
   return m && validID(m[1]) ? m[1] : null;
 }
 function redirect(path: string, cookie?: string) {
@@ -123,7 +123,8 @@ export async function getVideo(
   id: string,
 ): Promise<Video | null> {
   if (!validID(id)) return null;
-  const original = await bucket.head(id + ".mp4");
+  const original =
+    (await bucket.head(id + ".mp4")) ?? (await bucket.head(id + ".MP4"));
   if (!original) return null;
   const metadata = await bucket.get(metadataKey(id));
   let details: Record<string, unknown> = {};
@@ -180,7 +181,7 @@ export async function getVideo(
 const fallbackPoster = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630"><rect width="1200" height="630" fill="#000"/><rect x="90" y="72" width="1020" height="486" rx="10" fill="#111"/><circle cx="600" cy="285" r="58" fill="white"/><path d="M585 258L630 285L585 312Z" fill="#111"/><text x="600" y="428" font-family="system-ui,sans-serif" font-size="36" text-anchor="middle" fill="white">A recording from Evan Furniss</text></svg>`;
 async function asset(req: Request, env: Env, key: string) {
   if (
-    !/^(?:_capso_test_[a-z0-9]+\.txt|[a-z0-9_-]+\.(?:mp4|png|jpg|jpeg|gif|webp)|assets\/[a-z0-9_-]+\/(?:poster\.jpg|playback\.mp4)|assets\/fonts\/(?:departure-mono-1\.500\.woff2|OFL\.txt))$/.test(
+    !/^(?:_capso_test_[a-z0-9]+\.txt|[a-z0-9_-]+\.(?:mp4|MP4|png|jpg|jpeg|gif|webp)|assets\/[a-z0-9_-]+\/(?:poster\.jpg|playback\.mp4)|assets\/fonts\/(?:departure-mono-1\.500\.woff2|OFL\.txt))$/.test(
       key,
     )
   )
@@ -230,7 +231,7 @@ async function asset(req: Request, env: Env, key: string) {
   headers.set("x-content-type-options", "nosniff");
   headers.set(
     "content-type",
-    key.endsWith(".mp4")
+    key.toLowerCase().endsWith(".mp4")
       ? "video/mp4"
       : key.endsWith(".jpg")
         ? "image/jpeg"
@@ -465,9 +466,13 @@ export default {
           });
           const videos = (
             await Promise.all(
-              list.objects
-                .filter((o) => /^[a-z0-9_-]+\.mp4$/.test(o.key))
-                .map((o) => getVideo(env.VIDEOS, o.key.slice(0, -4))),
+              [
+                ...new Set(
+                  list.objects
+                    .filter((o) => /^[a-z0-9_-]+\.(?:mp4|MP4)$/.test(o.key))
+                    .map((o) => o.key.slice(0, -4)),
+                ),
+              ].map((id) => getVideo(env.VIDEOS, id)),
             )
           )
             .filter((v): v is Video => v !== null)

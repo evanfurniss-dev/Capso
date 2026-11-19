@@ -35,6 +35,9 @@ before(async () => {
   await b.put("ai6uo2q.mp4", "0123456789abcdefghijklmnopqrstuvwxyz", {
     httpMetadata: { contentType: "video/mp4" },
   });
+  await b.put("offline_mode.MP4", "external-video", {
+    httpMetadata: { contentType: "application/octet-stream" },
+  });
   await b.put("assets/ai6uo2q/poster.jpg", "poster", {
     httpMetadata: { contentType: "image/jpeg" },
   });
@@ -77,6 +80,18 @@ test("public viewer serves complete OG metadata, poster and playback URL", async
     /frame-ancestors 'none'/,
   );
 });
+test("uppercase MP4 uploads have a viewer and playable ranged source", async () => {
+  const r = await request("/v/offline_mode");
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /src="\/offline_mode.MP4"/);
+  assert.equal((await request("/v/offline_mode.MP4")).status, 200);
+  const video = await request("/offline_mode.MP4", {
+    headers: { Range: "bytes=0-3" },
+  });
+  assert.equal(video.status, 206);
+  assert.equal(video.headers.get("content-type"), "video/mp4");
+  assert.equal(await video.text(), "exte");
+});
 test("unknown IDs return 404 and bucket metadata stays private through the Worker", async () => {
   assert.equal((await request("/v/doesnotexist")).status, 404);
   assert.equal((await request("/metadata/ai6uo2q.json")).status, 404);
@@ -118,7 +133,9 @@ test("existing 10-character passwords sign in; invalid attempts fail", async () 
   );
   const library = await request("/library", { headers: { Cookie: cookie } });
   assert.equal(library.status, 200);
-  assert.match(await library.text(), /Walkthrough/);
+  const listing = await library.text();
+  assert.match(listing, /Walkthrough/);
+  assert.match(listing, /href="\/v\/offline_mode"/);
   assert.equal(library.headers.get("cache-control"), "no-store");
 });
 test("editing requires a session, saves text and rejects stale writes", async () => {
